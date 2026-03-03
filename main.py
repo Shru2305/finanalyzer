@@ -2,6 +2,7 @@
 
 import os
 import argparse
+import pandas as pd
 from data_generation import generate_transactions
 from analysis import (
     clean_data,
@@ -19,15 +20,23 @@ from analysis import (
 )
 
 
-def main(output_csv: str = "summary.csv"):
-    # 1. generate synthetic data
-    print("Generating synthetic transaction data...")
-    df = generate_transactions(1000)
+def main(
+    output_csv: str = "summary.csv",
+    input_csv: str | None = None,
+    num_records: int = 1000,
+):
+    # 1. obtain data
+    if input_csv:
+        print(f"Loading transaction data from {input_csv}...")
+        df = pd.read_csv(input_csv)
+    else:
+        print("Generating synthetic transaction data...")
+        df = generate_transactions(num_records)
 
-    # optionally, save raw data for inspection
-    raw_path = "transactions.csv"
-    df.to_csv(raw_path, index=False)
-    print(f"Raw dataset saved to {raw_path}")
+        # optionally, save raw data for inspection
+        raw_path = "transactions.csv"
+        df.to_csv(raw_path, index=False)
+        print(f"Raw dataset saved to {raw_path}")
 
     # 2. clean data
     df = clean_data(df)
@@ -67,9 +76,22 @@ def parse_args():
     parser.add_argument(
         "--output", "-o", help="Summary CSV file path", default="summary.csv"
     )
+    parser.add_argument(
+        "--input", "-i", help="Path to existing transactions CSV. If provided, skips synthetic generation.",
+        default=None,
+    )
+    parser.add_argument(
+        "--records", "-n", type=int,
+        help="Number of synthetic transactions to generate when no input file is given",
+        default=1000,
+    )
     return parser.parse_args()
 
 
 if __name__ == "__main__":
     args = parse_args()
-    main(output_csv=args.output)
+    main(
+        output_csv=args.output,
+        input_csv=args.input,
+        num_records=args.records,
+    )

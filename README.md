@@ -52,15 +52,35 @@ Generated artifacts (`plots/`, `transactions.csv`, etc.) are excluded via `.giti
 
 ## 🚀 How to Run
 
+### Running Unit Tests
+
+To execute the automated test suite make sure `pytest` is installed (included in the requirements) and run:
+
+```bash
+pytest
+```
+
 ### Command‑Line Version
 
 ```bash
 python main.py --output summary.csv
+```  
+
+You can tailor data generation or use your own file:
+
+```bash
+# generate custom number of synthetic records
+python main.py -n 500 --output summary.csv
+
+# analyze an existing CSV instead of generating data
+python main.py -i transactions.csv --output summary.csv
 ```
 
-- Produces `transactions.csv` (raw) and saves visuals under `plots/`.
-- Prints key insights and warnings to the console.
-- Outputs aggregated summaries to the specified CSV.
+- When `-i/--input` is provided the script reads the given CSV and skips synthetic generation.
+- `-n/--records` controls how many random records are created when no input file is supplied.
+- A `transactions.csv` raw dataset is still written whenever synthetic data is generated.
+- Plots are saved under `plots/` and key insights are printed.
+- Aggregated summaries go to the specified output file.
 
 ### Streamlit Dashboard
 
