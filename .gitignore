@@ -1,0 +1,23 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.pyc
+
+# CSV data and outputs
+*.csv
+
+# Plots directory
+plots/
+
+# Virtual environments
+.env
+.venv/
+venv/
+
+# macOS files
+.DS_Store
+
+# Streamlit logs (optional)
+.streamlit/
+
+# Editor directories and files
+.vscode/
