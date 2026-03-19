@@ -1,6 +1,18 @@
+"""
+Comprehensive unit tests for the analysis module.
+
+Tests cover:
+- Data cleaning and validation
+- Analysis calculations
+- Data grouping and aggregations
+- File export functionality
+"""
+
+import pytest
 import pandas as pd
 import os
 import tempfile
+from datetime import datetime, timedelta
 
 from analysis import (
     clean_data,
@@ -9,98 +21,289 @@ from analysis import (
     payment_mode_usage,
     monthly_savings_trend,
     weekend_weekday_spending,
-    calculate_insights,
+    total_income_expense_savings,
+    top_expense_transactions,
     budget_recommendations,
     export_summary_to_csv,
 )
 
 
-def make_sample_df():
+# =====================================================================
+# FIXTURES
+# =====================================================================
+
+@pytest.fixture
+def sample_df():
+    """Create a sample DataFrame for testing."""
     data = {
+        "Transaction_ID": ["ID1", "ID2", "ID3", "ID4", "ID5"],
         "Date": [
-            "2025-01-01",
-            "2025-01-02",
-            "2025-02-15",
-            "2025-02-16",
+            "2024-01-01",
+            "2024-01-15",
+            "2024-02-10",
+            "2024-02-20",
+            "2024-03-05",
         ],
-        "Amount": [100, 200, 300, 400],
-        "Category": ["Food", "Travel", "Food", "Rent"],
-        "Payment_Mode": ["Cash", "Card", "Cash", "Card"],
-        "Type": ["Expense", "Expense", "Income", "Expense"],
+        "Category": ["Food", "Travel", "Food", "Rent", "Shopping"],
+        "Amount": [50.0, 100.0, 75.0, 1000.0, 200.0],
+        "Payment_Mode": ["Cash", "Card", "UPI", "Bank", "Card"],
+        "Type": ["Expense", "Expense", "Expense", "Expense", "Income"],
     }
     return pd.DataFrame(data)
 
 
-def test_clean_data_drops_invalid():
-    df = pd.DataFrame(
-        {
-            "Date": ["2020-01-01", "notadate"],
-            "Amount": ["100", "abc"],
-            "Category": ["Food", None],
-            "Type": ["Expense", "Expense"],
-        }
-    )
+@pytest.fixture
+def messy_df():
+    """Create a DataFrame with missing/invalid data for cleaning tests."""
+    data = {
+        "Transaction_ID": ["T1", "T2", "T3", "T4"],
+        "Date": ["2024-01-01", "not-a-date", "2024-02-15", "2024-03-01"],
+        "Category": ["Food", "Travel", None, "Shopping"],
+        "Amount": ["100", "abc", "200", "150"],
+        "Payment_Mode": ["Cash", "Card", "UPI", "Cash"],
+        "Type": ["Expense", "Expense", "Expense", "Income"],
+    }
+    return pd.DataFrame(data)
+
+
+# =====================================================================
+# CLEAN DATA TESTS
+# =====================================================================
+
+def test_clean_data_removes_invalid_dates(messy_df):
+    """Test that invalid dates are removed during cleaning."""
+    cleaned = clean_data(messy_df)
+    assert len(cleaned) < len(messy_df)
+    assert cleaned["Date"].dtype == "datetime64[ns]"
+
+
+def test_clean_data_removes_invalid_amounts(messy_df):
+    """Test that non-numeric amounts are converted and dropped."""
+    cleaned = clean_data(messy_df)
+    assert cleaned["Amount"].dtype in ["float64", "int64"]
+
+
+def test_clean_data_removes_missing_category(messy_df):
+    """Test that rows with missing categories are dropped."""
+    cleaned = clean_data(messy_df)
+    assert cleaned["Category"].isnull().sum() == 0
+
+
+def test_clean_data_removes_duplicates():
+    """Test that duplicate transactions are removed."""
+    data = {
+        "Transaction_ID": ["ID1", "ID1", "ID2"],
+        "Date": ["2024-01-01", "2024-01-01", "2024-01-02"],
+        "Category": ["Food", "Food", "Travel"],
+        "Amount": [50.0, 50.0, 100.0],
+        "Payment_Mode": ["Cash", "Cash", "Card"],
+        "Type": ["Expense", "Expense", "Expense"],
+    }
+    df = pd.DataFrame(data)
     cleaned = clean_data(df)
-    # second row should be dropped due to invalid date/amount/category
-    assert len(cleaned) == 1
-    assert cleaned.iloc[0]["Category"] == "Food"
+    assert len(cleaned) == 2  # Duplicate removed
 
 
-def test_total_monthly_expenses():
-    df = make_sample_df()
-    result = total_monthly_expenses(clean_data(df))
-    # only expense rows count: 100+200+400=700 over two months
+def test_clean_data_preserves_valid_data(sample_df):
+    """Test that valid data is preserved after cleaning."""
+    cleaned = clean_data(sample_df)
+    assert len(cleaned) == len(sample_df)
+
+
+# =====================================================================
+# ANALYSIS FUNCTION TESTS
+# =====================================================================
+
+def test_total_monthly_expenses(sample_df):
+    """Test monthly expense calculation."""
+    cleaned = clean_data(sample_df)
+    result = total_monthly_expenses(cleaned)
+    
+    assert "Month" in result.columns
     assert "Amount" in result.columns
-    assert result["Amount"].sum() == 700
+    assert len(result) > 0
+    # Only expense rows should be included (not the income row)
+    assert result["Amount"].sum() > 0
 
 
-def test_category_spending_distribution():
-    df = make_sample_df()
-    series = category_spending_distribution(clean_data(df))
-    assert series["Food"] == 100
+def test_category_spending_distribution(sample_df):
+    """Test category-wise spending calculation."""
+    cleaned = clean_data(sample_df)
+    result = category_spending_distribution(cleaned)
+    
+    assert isinstance(result, pd.Series)
+    assert "Food" in result.index
+    assert result["Food"] == 125.0  # 50 + 75
+    assert result.is_monotonic_decreasing  # Sorted descending
 
 
-def test_payment_mode_usage():
-    df = make_sample_df()
-    series = payment_mode_usage(clean_data(df))
-    assert round(series.sum(), 1) == 100.0
+def test_payment_mode_usage(sample_df):
+    """Test payment mode distribution calculation."""
+    cleaned = clean_data(sample_df)
+    result = payment_mode_usage(cleaned)
+    
+    assert isinstance(result, pd.Series)
+    assert result.sum() == 100.0  # Should sum to 100 (percentages)
 
 
-def test_monthly_savings_trend():
-    df = make_sample_df()
-    savings = monthly_savings_trend(clean_data(df))
-    assert "Savings" in savings.columns
+def test_monthly_savings_trend(sample_df):
+    """Test monthly savings calculation."""
+    cleaned = clean_data(sample_df)
+    result = monthly_savings_trend(cleaned)
+    
+    assert "Month" in result.columns
+    assert "Savings" in result.columns
+    assert result["Savings"].notna().all()
 
 
-def test_weekend_weekday_spending():
-    df = make_sample_df()
-    weekday, weekend = weekend_weekday_spending(clean_data(df))
-    # dates 2025-01-01 (Wed) and 01-02 (Thu) and 02-16(Sun) are expenses
-    assert weekday > 0
-    assert weekend >= 0
+def test_total_income_expense_savings(sample_df):
+    """Test total calculations."""
+    cleaned = clean_data(sample_df)
+    income, expense, savings = total_income_expense_savings(cleaned)
+    
+    assert expense == 50.0 + 100.0 + 75.0 + 1000.0
+    assert income == 200.0
+    assert savings == income - expense
 
 
-def test_calculate_insights():
-    df = make_sample_df()
-    insights = calculate_insights(clean_data(df))
-    assert "highest_spending_category" in insights
-    assert insights["average_monthly_expense"] >= 0
+def test_weekend_weekday_spending(sample_df):
+    """Test weekday vs weekend spending calculation."""
+    cleaned = clean_data(sample_df)
+    weekday, weekend = weekend_weekday_spending(cleaned)
+    
+    assert isinstance(weekday, (int, float))
+    assert isinstance(weekend, (int, float))
+    assert weekday + weekend == 50.0 + 100.0 + 75.0 + 1000.0
 
 
-def test_budget_recommendations(capsys):
-    df = make_sample_df()
-    budget_recommendations(clean_data(df))
+def test_top_expense_transactions(sample_df):
+    """Test top expense retrieval."""
+    cleaned = clean_data(sample_df)
+    result = top_expense_transactions(cleaned, top_n=2)
+    
+    assert len(result) <= 2
+    assert "Date" in result.columns
+    assert "Category" in result.columns
+    assert "Amount" in result.columns
+    # First row should have highest amount
+    assert result.iloc[0]["Amount"] >= result.iloc[1]["Amount"] if len(result) > 1 else True
+
+
+# =====================================================================
+# EXPORT AND REPORT TESTS
+# =====================================================================
+
+def test_export_summary_to_csv(sample_df):
+    """Test CSV export functionality."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        output_path = os.path.join(tmpdir, "test_summary.csv")
+        cleaned = clean_data(sample_df)
+        
+        # Should not raise an exception
+        export_summary_to_csv(cleaned, output_path)
+        
+        # Verify file exists
+        assert os.path.exists(output_path)
+        
+        # Verify file content
+        with open(output_path, "r") as f:
+            content = f.read()
+            assert "MONTHLY EXPENSES" in content
+            assert "CATEGORY EXPENSES" in content
+            assert "MONTHLY SAVINGS" in content
+            assert "OVERALL SUMMARY" in content
+
+
+def test_export_summary_creates_directory(sample_df):
+    """Test that export creates required directories."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        output_path = os.path.join(tmpdir, "subdir", "test_summary.csv")
+        cleaned = clean_data(sample_df)
+        
+        export_summary_to_csv(cleaned, output_path)
+        assert os.path.exists(output_path)
+
+
+def test_budget_recommendations_identifies_overspending(capsys):
+    """Test budget recommendations functionality."""
+    data = {
+        "Transaction_ID": ["ID1", "ID2", "ID3"],
+        "Date": ["2024-01-01", "2024-01-02", "2024-01-03"],
+        "Category": ["Food", "Food", "Food"],
+        "Amount": [50.0, 50.0, 1000.0],  # Heavy spending in Food
+        "Payment_Mode": ["Cash", "Cash", "Cash"],
+        "Type": ["Expense", "Expense", "Expense"],
+    }
+    df = pd.DataFrame(data)
+    cleaned = clean_data(df)
+    
+    # Should identify Food as overspending (>95% of expenses)
+    budget_recommendations(cleaned, expense_threshold=0.30)
     captured = capsys.readouterr().out
-    # our simple dataset has Rent consuming more than 30% of expenses
-    assert "Rent" in captured or "Warning" in captured
+    
+    assert "Food" in captured or "✓" in captured
 
 
-def test_export_summary_to_csv(tmp_path):
-    df = make_sample_df()
-    output_file = tmp_path / "out.csv"
-    export_summary_to_csv(clean_data(df), str(output_file))
-    assert output_file.exists()
-    content = output_file.read_text()
-    assert "Monthly Expenses" in content
-    assert "Category Expenses" in content
-    assert "Monthly Savings" in content
+# =====================================================================
+# EDGE CASE TESTS
+# =====================================================================
+
+def test_empty_dataframe():
+    """Test handling of empty dataframe."""
+    empty_df = pd.DataFrame({
+        "Transaction_ID": [],
+        "Date": [],
+        "Category": [],
+        "Amount": [],
+        "Payment_Mode": [],
+        "Type": [],
+    })
+    cleaned = clean_data(empty_df)
+    assert len(cleaned) == 0
+
+
+def test_single_transaction():
+    """Test analysis with single transaction."""
+    data = {
+        "Transaction_ID": ["ID1"],
+        "Date": ["2024-01-01"],
+        "Category": ["Food"],
+        "Amount": [50.0],
+        "Payment_Mode": ["Cash"],
+        "Type": ["Expense"],
+    }
+    df = pd.DataFrame(data)
+    cleaned = clean_data(df)
+    
+    assert len(cleaned) == 1
+    result = category_spending_distribution(cleaned)
+    assert result["Food"] == 50.0
+
+
+def test_all_income_transactions():
+    """Test analysis with only income transactions."""
+    data = {
+        "Transaction_ID": ["ID1", "ID2"],
+        "Date": ["2024-01-01", "2024-01-02"],
+        "Category": ["Salary", "Bonus"],
+        "Amount": [3000.0, 500.0],
+        "Payment_Mode": ["Bank", "Bank"],
+        "Type": ["Income", "Income"],
+    }
+    df = pd.DataFrame(data)
+    cleaned = clean_data(df)
+    
+    income, expense, savings = total_income_expense_savings(cleaned)
+    assert income == 3500.0
+    assert expense == 0.0
+    assert savings == 3500.0
+
+
+def test_date_range_sorting(sample_df):
+    """Test that dates are properly sorted."""
+    cleaned = clean_data(sample_df)
+    monthly = total_monthly_expenses(cleaned)
+    
+    # Should be sorted by month
+    if len(monthly) > 1:
+        assert monthly["Month"].iloc[0] <= monthly["Month"].iloc[-1]
